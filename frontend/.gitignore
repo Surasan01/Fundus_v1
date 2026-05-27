@@ -1,0 +1,8 @@
+node_modules/
+dist/
+*.tsbuildinfo
+qa-*.png
+qa-*.json
+.env
+.env.local
+.env.*.local
