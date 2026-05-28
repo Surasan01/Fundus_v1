@@ -819,7 +819,7 @@ function PredictionCard({ item, onOpenImage }: { item: FilePrediction; onOpenIma
       <div className="cards-row">
         <GateBox gate={item.gate} />
         <DRBox dr={item.dr} />
-        <TypeBox type={item.type} />
+        <TypeBox type={item.type} gate={item.gate} />
       </div>
       <ImageStrip item={item} onOpenImage={onOpenImage} />
     </article>
@@ -837,22 +837,27 @@ function DRBox({ dr }: { dr?: FilePrediction['dr'] }) {
   return <div className={`mini-card ${dr.referable ? 'alert' : 'pass'}`}><span>DR</span><strong>{dr.predicted_class} · {dr.predicted_label}</strong><small>{dr.referable ? 'referable' : 'non-referable'}{dr.warning ? ` · ${dr.warning}` : ''}</small></div>;
 }
 
-function TypeBox({ type }: { type?: FilePrediction['type'] }) {
+function TypeBox({ type, gate }: { type?: FilePrediction['type']; gate?: FilePrediction['gate'] }) {
   if (!type) return <div className="mini-card">Type unavailable</div>;
   const entries = Object.entries(type);
-  const positives = entries.filter(([, v]) => v.label === 'positive');
+  const dmeUngradable = gate?.label === 'ungradable' || gate?.dme.label === 'ungradable';
+  const positives = entries.filter(([name, v]) => v.label === 'positive' && !(name === 'DME' && dmeUngradable));
+  const headline = [dmeUngradable ? 'DME ungrad' : null, ...positives.map(([name]) => name)].filter(Boolean).join(' + ');
   return (
     <div className="mini-card type-card">
       <span>Type</span>
-      <strong>{positives.length ? positives.map(([name]) => name).join(' + ') : 'No positive finding'}</strong>
+      <strong>{headline || 'No positive finding'}</strong>
       <div className="disease-pills">
-        {entries.map(([name, value]) => (
-          <div key={name} className={`disease-pill ${value.label}`}>
-            <b>{name}</b>
-            <em>{pct(value.probability, 0)}</em>
-            <small>thr {pct(value.threshold, 0)}</small>
-          </div>
-        ))}
+        {entries.map(([name, value]) => {
+          const showDmeUngrad = name === 'DME' && dmeUngradable;
+          return (
+            <div key={name} className={`disease-pill ${showDmeUngrad ? 'ungrad' : value.label}`}>
+              <b>{name}</b>
+              <em>{showDmeUngrad ? 'ungrad' : pct(value.probability, 0)}</em>
+              <small>{showDmeUngrad ? 'gate predicted ungradable' : `thr ${pct(value.threshold, 0)}`}</small>
+            </div>
+          );
+        })}
       </div>
     </div>
   );

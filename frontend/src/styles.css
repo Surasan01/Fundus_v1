@@ -328,6 +328,14 @@ h1 { margin: 0; font-size: 30px; letter-spacing: 0; }
 .disease-pill.positive em {
   color: var(--amber);
 }
+.disease-pill.ungrad {
+  border-color: color-mix(in srgb, var(--amber) 52%, var(--line));
+  background: color-mix(in srgb, var(--amber) 10%, var(--panel-solid));
+}
+.disease-pill.ungrad b,
+.disease-pill.ungrad em {
+  color: var(--amber);
+}
 .model-image-review {
   display: grid;
   min-width: 0;
