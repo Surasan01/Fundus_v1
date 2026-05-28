@@ -136,6 +136,10 @@ function pct(value: number | undefined | null, digits = 1) {
   return `${(value * 100).toFixed(digits)}%`;
 }
 
+function displayDrLabel(label?: string | null) {
+  return label?.replace(/\bNPDR\b/gi, 'DR') || '';
+}
+
 function fileKey(file: File, index: number) {
   return `${file.name}-${file.size}-${file.lastModified}-${index}`;
 }
@@ -306,7 +310,7 @@ function exportPredictionsExcel(predictions: FilePrediction[]) {
       side: p.side || '',
       status: p.status,
       gate_label: p.gate?.label,
-      dr_label: p.dr?.status === 'skipped_by_gate' ? 'skipped_by_gate' : p.dr?.predicted_label,
+      dr_label: p.dr?.status === 'skipped_by_gate' ? 'skipped_by_gate' : displayDrLabel(p.dr?.predicted_label),
       dr_referable: p.dr?.status === 'predicted' ? (p.dr?.referable ? 'referable' : 'non_referable') : '',
       type_findings: positiveFindings || 'No positive finding',
       error: p.error,
@@ -819,7 +823,7 @@ function GateBox({ gate }: { gate?: FilePrediction['gate'] }) {
 function DRBox({ dr }: { dr?: FilePrediction['dr'] }) {
   if (!dr) return <div className="mini-card">DR unavailable</div>;
   if (dr.status === 'skipped_by_gate') return <div className="mini-card muted-card"><span>DR</span><strong>Skipped</strong><small>gate predicted ungradable</small></div>;
-  return <div className={`mini-card ${dr.referable ? 'alert' : 'pass'}`}><span>DR</span><strong>{dr.predicted_class} · {dr.predicted_label}</strong><small>{dr.referable ? 'referable' : 'non-referable'}{dr.warning ? ` · ${dr.warning}` : ''}</small></div>;
+  return <div className={`mini-card ${dr.referable ? 'alert' : 'pass'}`}><span>DR</span><strong>{dr.predicted_class} · {displayDrLabel(dr.predicted_label)}</strong><small>{dr.referable ? 'referable' : 'non-referable'}{dr.warning ? ` · ${dr.warning}` : ''}</small></div>;
 }
 
 function TypeBox({ type, gate }: { type?: FilePrediction['type']; gate?: FilePrediction['gate'] }) {
