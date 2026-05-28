@@ -2,8 +2,8 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { Activity, AlertTriangle, CheckCircle2, CircleDot, Clock3, Download, Eye, FolderOpen, ImagePlus, Moon, Play, Settings2, Stethoscope, Sun, Trash2, UploadCloud, XCircle } from 'lucide-react';
 import './styles.css';
-import { assetUrl, deleteJob, getHealth, getJob, predictJob, uploadFiles } from './api';
-import type { FilePrediction, HealthResponse, LocalUploadFile, PredictOptions, TypeResult, UploadMode, UploadResponse } from './types';
+import { assetUrl, deleteJob, getHealth, listJobs, predictJob, uploadFiles } from './api';
+import type { FilePrediction, HealthResponse, JobResponse, LocalUploadFile, PredictOptions, TypeResult, UploadMode, UploadResponse } from './types';
 import { RetinaScene } from './RetinaScene';
 
 const modeLabels: Record<UploadMode, string> = {
@@ -12,7 +12,6 @@ const modeLabels: Record<UploadMode, string> = {
   folder: 'Folder batch',
 };
 
-const HISTORY_KEY = 'retinal-ai-pilot-history-v1';
 
 const TYPE_HEADS = ['DME', 'ERM', 'Drusen', 'OtherDx'] as const;
 
@@ -102,19 +101,17 @@ async function collectDroppedUploads(dataTransfer: DataTransfer): Promise<Droppe
   return Array.from(dataTransfer.files).filter(isImageFile).map((file) => ({ file, relativePath: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name }));
 }
 
-function readHistory(): HistoryEntry[] {
-  try {
-    const raw = localStorage.getItem(HISTORY_KEY);
-    return raw ? JSON.parse(raw) as HistoryEntry[] : [];
-  } catch {
-    return [];
-  }
+function jobTimestamp(job: JobResponse): string {
+  const meta = job.meta || {};
+  const createdAt = typeof meta.created_at === 'string' ? meta.created_at : undefined;
+  const updatedAt = typeof meta.updated_at === 'string' ? meta.updated_at : undefined;
+  return createdAt || updatedAt || new Date().toISOString();
 }
 
-function makeHistoryEntry(jobId: string, mode: UploadMode, predictions: FilePrediction[]): HistoryEntry {
+function makeHistoryEntry(jobId: string, mode: UploadMode, predictions: FilePrediction[], createdAt = new Date().toISOString()): HistoryEntry {
   return {
-    id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
-    createdAt: new Date().toISOString(),
+    id: jobId,
+    createdAt,
     mode,
     jobId,
     fileCount: predictions.length,
@@ -126,6 +123,12 @@ function makeHistoryEntry(jobId: string, mode: UploadMode, predictions: FilePred
       failed: predictions.filter((p) => p.status === 'failed').length,
     },
   };
+}
+
+function historyEntryFromJob(job: JobResponse): HistoryEntry | null {
+  const predictions = job.predictions || [];
+  if (!predictions.length) return null;
+  return makeHistoryEntry(job.job_id, job.mode, predictions, jobTimestamp(job));
 }
 
 function pct(value: number | undefined | null, digits = 1) {
@@ -347,7 +350,6 @@ function App() {
   });
   const uploadAbortRef = React.useRef<AbortController | null>(null);
   const activeUploadJobRef = React.useRef<string | null>(null);
-  const historyLoadedRef = React.useRef(false);
 
   React.useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
@@ -384,39 +386,23 @@ function App() {
   }, []);
 
   React.useEffect(() => {
-    if (serverStatus !== 'online' || historyLoadedRef.current) return;
-    historyLoadedRef.current = true;
+    if (serverStatus !== 'online') {
+      setHistoryReady(false);
+      return;
+    }
     let cancelled = false;
 
     const syncHistory = async () => {
-      const cached = readHistory();
-      if (!cached.length) {
-        setHistory([]);
-        setHistoryReady(true);
-        return;
+      setHistoryReady(false);
+      try {
+        const jobs = await listJobs(50);
+        if (cancelled) return;
+        setHistory(jobs.map(historyEntryFromJob).filter((entry): entry is HistoryEntry => entry !== null));
+      } catch {
+        if (!cancelled) setHistory([]);
+      } finally {
+        if (!cancelled) setHistoryReady(true);
       }
-      const settled = await Promise.allSettled(cached.map(async (entry) => {
-        const jobId = jobIdFromEntry(entry);
-        if (!jobId) return null;
-        const job = await getJob(jobId);
-        const predictions = job.predictions || [];
-        if (!predictions.length) return null;
-        return {
-          ...entry,
-          jobId: job.job_id,
-          mode: job.mode,
-          fileCount: predictions.length,
-          predictions,
-          summary: makeHistoryEntry(job.job_id, job.mode, predictions).summary,
-        } as HistoryEntry;
-      }));
-      if (cancelled) return;
-      const verified = settled
-        .map((item) => item.status === 'fulfilled' ? item.value : null)
-        .filter((entry): entry is HistoryEntry => entry !== null);
-      setHistory(verified);
-      localStorage.setItem(HISTORY_KEY, JSON.stringify(verified));
-      setHistoryReady(true);
     };
 
     void syncHistory();
@@ -568,11 +554,11 @@ function App() {
       const response = await predictJob(upload.job_id, settings);
       const predictions = response.predictions || [];
       setResult(predictions);
-      const nextHistory = [makeHistoryEntry(response.job_id, response.mode, predictions), ...history].slice(0, 20);
-      setHistory(nextHistory);
+      const entry = historyEntryFromJob(response);
+      if (entry) {
+        setHistory((prev) => [entry, ...prev.filter((item) => item.jobId !== response.job_id)].slice(0, 50));
+      }
       setHistoryReady(true);
-      historyLoadedRef.current = true;
-      localStorage.setItem(HISTORY_KEY, JSON.stringify(nextHistory));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -590,7 +576,6 @@ function App() {
     const nextHistory = history.filter((entry) => !ids.includes(entry.id));
     setHistory(nextHistory);
     setSelectedHistoryIds(new Set());
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(nextHistory));
     const activeJobIds = new Set(entries.map(jobIdFromEntry).filter(Boolean));
     if (result.length && activeJobIds.has(jobIdFromUrl(result[0]?.original_url))) setResult([]);
   }
