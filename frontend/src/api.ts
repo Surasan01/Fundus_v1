@@ -1,6 +1,6 @@
 import type { HealthResponse, JobResponse, LocalUploadFile, PredictOptions, UploadMode, UploadResponse } from './types';
 
-const DEFAULT_API_BASE = 'https://8000-dep-01ksn603yr0hbpte94dp9hk87c-d.cloudspaces.litng.ai';
+const DEFAULT_API_BASE = 'https://8000-dep-01kszek3rxes5zdn6xtp6ajxtr-d.cloudspaces.litng.ai';
 export const API_BASE = String(import.meta.env.VITE_API_BASE || DEFAULT_API_BASE).replace(/\/+$/, '');
 
 export function apiUrl(path: string): string {
